@@ -517,6 +517,9 @@ void Networking::do_callbacks_message(Common_Message *msg)
     }
 
     if (msg->has_lobby()) {
+        if (this->appid == 571740) {
+            PRINT_DEBUG("GOLF_DIAG dispatch lobby=%" PRIu64 " app_matches=%d", msg->lobby().room_id(), (int)(msg->lobby().appid() == this->appid));
+        }
         PRINT_DEBUG("has_lobby");
         run_callbacks(CALLBACK_ID_LOBBY, msg);
     }
@@ -652,6 +655,10 @@ struct Connection *Networking::new_connection(CSteamID search_id, uint32 appid)
 
 bool Networking::handle_announce(Common_Message *msg, IP_PORT ip_port)
 {
+    if (this->appid == 571740) {
+        const CSteamID source((uint64)msg->source_id());
+        PRINT_DEBUG("GOLF_DIAG peer announce self=%d app_matches=%d ids=%d advertised_peers=%d type=%d", (int)(std::find(ids.begin(), ids.end(), source) != ids.end()), (int)(msg->announce().appid() == this->appid), msg->announce().ids_size(), msg->announce().peers_size(), (int)msg->announce().type());
+    }
     Connection *conn = find_connection((uint64)msg->source_id(), msg->announce().appid());
     if (!conn || conn->appid != msg->announce().appid()) {
         conn = new_connection((uint64)msg->source_id(), msg->announce().appid());
@@ -902,6 +909,9 @@ void Networking::send_announce_broadcasts()
     }
 
     last_broadcast = std::chrono::high_resolution_clock::now();
+    if (this->appid == 571740) {
+        PRINT_DEBUG("GOLF_DIAG broadcast local_ids=%zu known_connections=%zu", ids.size(), connections.size());
+    }
     PRINT_DEBUG("sent broadcasts");
 }
 
@@ -1240,13 +1250,27 @@ bool Networking::sendTo(Common_Message *msg, bool reliable, Connection *conn)
 
 bool Networking::sendToAllIndividuals(Common_Message *msg, bool reliable)
 {
+    const bool trace_lobby = this->appid == 571740 && msg->has_lobby();
+    size_t attempted = 0, accepted = 0, remote_attempted = 0, remote_accepted = 0;
     for (auto &conn: connections) {
         for (auto &steam_id : conn.ids) {
             if (steam_id.BIndividualAccount()) {
                 msg->set_dest_id(steam_id.ConvertToUint64());
-                sendTo(msg, reliable, &conn);
+                const bool sent = sendTo(msg, reliable, &conn);
+                if (trace_lobby) {
+                    const bool self = std::find(ids.begin(), ids.end(), steam_id) != ids.end();
+                    ++attempted;
+                    if (sent) ++accepted;
+                    if (!self) {
+                        ++remote_attempted;
+                        if (sent) ++remote_accepted;
+                    }
+                }
             }
         }
+    }
+    if (trace_lobby) {
+        PRINT_DEBUG("GOLF_DIAG lobby send room=%" PRIu64 " attempted=%zu accepted=%zu remote_attempted=%zu remote_accepted=%zu", msg->lobby().room_id(), attempted, accepted, remote_attempted, remote_accepted);
     }
 
     return true;
