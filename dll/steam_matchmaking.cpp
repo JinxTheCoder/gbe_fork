@@ -477,6 +477,9 @@ SteamAPICall_t Steam_Matchmaking::RequestLobbyList()
     lobby_last_search = std::chrono::high_resolution_clock::now();
     filter_values_copy = filter_values;
     filter_max_results_copy = filter_max_results;
+    if (settings->get_local_game_id().AppID() == 571740) {
+        PRINT_DEBUG("GOLF_DIAG search begin cached=%zu filters=%zu max=%d timeout_seconds=%.3f", lobbies.size(), filter_values_copy.size(), (int)filter_max_results_copy, (double)LOBBY_SEARCH_TIMEOUT);
+    }
     filter_values.clear();
     filter_max_results = FILTER_MAX_DEFAULT;
     searching = true;
@@ -1411,7 +1414,11 @@ void Steam_Matchmaking::RunCallbacks()
         for(auto & l: lobbies) {
             bool use = l.joinable() && (l.type() == k_ELobbyTypePublic || l.type() == k_ELobbyTypeInvisible || l.type() == k_ELobbyTypeFriendsOnly) && !l.deleted();
             PRINT_DEBUG("use lobby: %u, filters: %zu, joinable: %u, type: %u, deleted: %u", use, filter_values_copy.size(), l.joinable(), l.type(), l.deleted());
+            if (settings->get_local_game_id().AppID() == 571740) {
+                PRINT_DEBUG("GOLF_DIAG candidate lobby=%" PRIu64 " eligible=%d joinable=%d type=%d deleted=%d", l.room_id(), (int)use, (int)l.joinable(), (int)l.type(), (int)l.deleted());
+            }
             for (auto & f : filter_values_copy) {
+                const bool eligible_before_filter = use;
                 PRINT_DEBUG("'%s':'%s'/%i %u %i", f.key.c_str(), f.value_string.c_str(), f.value_int, f.is_int, f.eComparisonType);
                 auto value = caseinsensitive_find(l.values(), f.key);
                 if (value != l.values().end()) {
@@ -1462,9 +1469,15 @@ void Steam_Matchmaking::RunCallbacks()
                         use = false;
                     }
                 }
+                if (settings->get_local_game_id().AppID() == 571740 && eligible_before_filter && !use) {
+                    PRINT_DEBUG("GOLF_DIAG rejected lobby=%" PRIu64 " filter=%s present=%d comparison=%d", l.room_id(), f.key.c_str(), (int)(value != l.values().end()), (int)f.eComparisonType);
+                }
             }
 
             PRINT_DEBUG("Lobby " "%" PRIu64 " use %u", l.room_id(), use);
+            if (settings->get_local_game_id().AppID() == 571740) {
+                PRINT_DEBUG("GOLF_DIAG candidate final lobby=%" PRIu64 " accepted=%d", l.room_id(), (int)use);
+            }
             if (use) PUSH_BACK_IF_NOT_IN(filtered_lobbies, (uint64)l.room_id());
             if (filtered_lobbies.size() >= static_cast<size_t>(filter_max_results_copy)) {
                 PRINT_DEBUG("returning lobby search results, count=%zu", filtered_lobbies.size());
@@ -1480,6 +1493,9 @@ void Steam_Matchmaking::RunCallbacks()
 
     if (searching && check_timedout(lobby_last_search, LOBBY_SEARCH_TIMEOUT)) {
         PRINT_DEBUG("LOBBY_SEARCH_TIMEOUT %zu", filtered_lobbies.size());
+        if (settings->get_local_game_id().AppID() == 571740) {
+            PRINT_DEBUG("GOLF_DIAG search end cached=%zu matched=%zu filters=%zu elapsed_seconds=%.3f", lobbies.size(), filtered_lobbies.size(), filter_values_copy.size(), std::chrono::duration<double>(std::chrono::high_resolution_clock::now() - lobby_last_search).count());
+        }
         LobbyMatchList_t data{};
         data.m_nLobbiesMatching = static_cast<uint32>(filtered_lobbies.size());
         callback_results->addCallResult(search_call_api_id, data.k_iCallback, &data, sizeof(data));
@@ -1558,6 +1574,9 @@ void Steam_Matchmaking::RunCallbacks()
 void Steam_Matchmaking::Callback(Common_Message *msg)
 {
     if (msg->has_lobby()) {
+        if (settings->get_local_game_id().AppID() == 571740) {
+            PRINT_DEBUG("GOLF_DIAG lobby received room=%" PRIu64 " self_owner=%d app_matches=%d joinable=%d deleted=%d", msg->lobby().room_id(), (int)(msg->lobby().owner() == settings->get_local_steam_id().ConvertToUint64()), (int)(msg->lobby().appid() == settings->get_local_game_id().AppID()), (int)msg->lobby().joinable(), (int)msg->lobby().deleted());
+        }
         PRINT_DEBUG("GOT A LOBBY appid: %u " "%" PRIu64 "", msg->lobby().appid(), msg->lobby().owner());
         if (msg->lobby().owner() != settings->get_local_steam_id().ConvertToUint64() && msg->lobby().appid() == settings->get_local_game_id().AppID()) {
             Lobby *lobby = get_lobby((uint64)msg->lobby().room_id());
