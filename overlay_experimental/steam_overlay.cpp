@@ -285,7 +285,31 @@ Steam_Overlay::~Steam_Overlay()
 void Steam_Overlay::request_renderer_detector()
 {
     PRINT_DEBUG_ENTRY();
-    // request renderer detection
+#ifdef __WINDOWS__
+    // Masters of Albion loads several graphics runtimes even in its DX11 mode.
+    // Use the game's recommended DX11 backend unless Unity was told to use DX12.
+    if (settings->get_local_game_id().AppID() == 3165650u) {
+        using Renderer = InGameOverlay::RendererHookType_t;
+        auto renderer = Renderer::DirectX11;
+        int argc = 0;
+        if (auto argv = CommandLineToArgvW(GetCommandLineW(), &argc)) {
+            for (int i = 1; i < argc; ++i) {
+                if (_wcsicmp(argv[i], L"-force-d3d12") == 0) {
+                    renderer = Renderer::DirectX12;
+                    break;
+                }
+                if (_wcsicmp(argv[i], L"-force-d3d11") == 0) break;
+            }
+            LocalFree(argv);
+        }
+
+        PRINT_DEBUG("Masters of Albion overlay selecting %s", renderer == Renderer::DirectX11 ? "DX11" : "DX12");
+        future_renderer = InGameOverlay::DetectRenderer(
+            std::chrono::seconds(settings->overlay_renderer_detector_timeout_sec), renderer);
+        return;
+    }
+#endif
+
     future_renderer = InGameOverlay::DetectRenderer();
 }
 
