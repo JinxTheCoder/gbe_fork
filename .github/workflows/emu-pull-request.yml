@@ -21,15 +21,79 @@ permissions:
 jobs:
   emu-win-all:
     name: "win"
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.head_ref != 'albion_dx11_overlay' }}
     uses: "./.github/workflows/emu-build-all-win.yml"
 
   emu-win-all-vs22:
     name: "win vs22"
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.head_ref != 'albion_dx11_overlay' }}
     uses: "./.github/workflows/emu-build-all-win-vs22.yml"
 
   emu-linux-all:
     name: "linux"
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.head_ref != 'albion_dx11_overlay' }}
     uses: "./.github/workflows/emu-build-all-linux.yml"
+
+  albion:
+    name: Masters of Albion Windows x64
+    if: github.head_ref == 'albion_dx11_overlay'
+    permissions:
+      contents: read
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: microsoft/setup-msbuild@v3
+      # Use the revisions recorded by the gitlinks. This fork lacks the dependency branches.
+      - uses: actions/checkout@v6
+        with:
+          repository: Detanup01/gbe_fork
+          ref: 556998fa1c2df35e7d208c1ddfb7445080ab2ec2
+          path: third-party/build/win
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: Detanup01/gbe_fork
+          ref: d431ffceaadf4e279e70bc4adea3ae42be6820ac
+          path: third-party/common/win
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: Detanup01/gbe_fork
+          ref: 92a4a130262083c4e887155cbe6bcab99baf36ea
+          path: third-party/deps/common
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: Detanup01/gbe_fork
+          ref: 83308a20b093ff955fd8119726eb6d531027b2a6
+          path: third-party/deps/win
+          persist-credentials: false
+      - name: Build pinned Windows dependencies
+        shell: cmd
+        run: |
+          set "CMAKE_GENERATOR=Visual Studio 17 2022"
+          third-party\common\win\premake\premake5.exe --file=premake5-deps.lua --64-build --all-ext --all-build --j=4 --verbose --clean --os=windows vs2022
+      - name: Generate projects
+        shell: cmd
+        run: |
+          third-party\common\win\premake\premake5.exe --file=premake5.lua --genproto --emubuild=${{ github.sha }} --winrsrc --os=windows vs2022
+      - name: Build and package both configurations
+        shell: pwsh
+        run: |
+          foreach ($cfg in @("release", "debug")) {
+            msbuild build/project/vs2022/win/gbe.sln /nologo /target:api_experimental /m:1 /p:CL_MPCount=4 /v:minimal "/p:Configuration=$cfg,Platform=x64"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $out = "dist/$cfg/moa_Data/Plugins/x86_64"
+            New-Item -ItemType Directory -Force -Path $out | Out-Null
+            Copy-Item "build/win/vs2022/$cfg/experimental/x64/steam_api64.dll" $out
+            Copy-Item LICENSE "dist/$cfg/"
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Albion_Windows_x64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
